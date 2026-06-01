@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Virtual envs
+.venv/
+tools/.venv/
+venv/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Big training data — re-fetchable via scrape.py + YouTube URLs in data/urls.csv
+data/raw/
+
+# Log files
+*.log
+device/replay_frames/
+
+# Editor
+.vscode/
+.idea/
+*.swp
+
+# Local secrets (none currently, but defensive)
+.env
+credentials/

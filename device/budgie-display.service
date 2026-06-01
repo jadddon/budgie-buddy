@@ -1,0 +1,23 @@
+[Unit]
+Description=Budgie Buddy display server (SPI display owner)
+After=network.target
+# Owns the ST7789 SPI display exclusively. Must run in its own process
+# so PortAudio/ALSA state from the audio process can't corrupt SPI
+# writes (verified empirically — see project_budgie_buddy_pi_setup memory).
+# NOTE: do NOT use After=multi-user.target — that creates a deadlock
+# with WantedBy=multi-user.target and the service silently never starts.
+
+[Service]
+Type=simple
+User=jadddon
+WorkingDirectory=/home/jadddon
+ExecStartPre=/bin/sleep 3
+ExecStart=/home/jadddon/budgie_env/bin/python /home/jadddon/display_server.py --rotation 90 --port 5006
+Restart=on-failure
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

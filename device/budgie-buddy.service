@@ -1,0 +1,29 @@
+[Unit]
+Description=Budgie Buddy mood classifier (audio + inference)
+After=network.target sound.target budgie-display.service
+Wants=budgie-display.service
+# Audio I2S in this process would corrupt SPI writes if it owned the
+# display, so the display lives in budgie-display.service. This process
+# broadcasts state changes via UDP to 127.0.0.1:5006 with --display
+# console (no SPI). See project_budgie_buddy_pi_setup memory.
+# Wants= (not Requires=) — if display fails to start, this should still
+# run; UDP packets to nowhere are harmless. Requires= was too strict
+# and caused buddy.service to silently skip on cold boot when display
+# was still in ExecStartPre.
+
+[Service]
+Type=simple
+User=jadddon
+WorkingDirectory=/home/jadddon
+ExecStartPre=/bin/sleep 8
+ExecStart=/home/jadddon/budgie_env/bin/python /home/jadddon/device.py --display console --mirror-to 127.0.0.1:5006
+Restart=on-failure
+RestartSec=10
+# Environment hardening
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
