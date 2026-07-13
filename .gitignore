@@ -28,3 +28,12 @@ device/replay_frames/
 # Local secrets (none currently, but defensive)
 .env
 credentials/
+
+# Xcode
+ios/build/
+ios/DerivedData/
+*.xcarchive
+*.ipa
+**/xcuserdata/
+**/*.xcuserdatad/
+.swiftpm/

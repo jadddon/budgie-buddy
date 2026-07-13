@@ -1,0 +1,15 @@
+{
+  "note": "Indices into YAMNet's 521 AudioSet scores that indicate a bird.",
+  "indices": [
+    106,
+    107,
+    108,
+    109
+  ],
+  "names": [
+    "Bird",
+    "Bird vocalization, bird call, bird song",
+    "Chirp, tweet",
+    "Squawk"
+  ]
+}
