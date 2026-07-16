@@ -8,6 +8,7 @@ import SwiftUI
 struct LiveFaceView: View {
     @Environment(BudgieBuddyModel.self) private var model
     @State private var showDebug = false
+    @State private var showingInfo = false
 
     /// Where the thought bubble sits in `budgie_room.png`, in fractions of the
     /// artwork (not the screen). Tweak here if the illustration is ever re-cropped.
@@ -24,6 +25,28 @@ struct LiveFaceView: View {
     var body: some View {
         ZStack {
             scene
+            
+            // Info button overlay
+            VStack {
+                HStack {
+                    Spacer()
+                    Button {
+                        showingInfo = true
+                    } label: {
+                        Image(systemName: "info.circle")
+                            .font(.title2)
+                            .foregroundStyle(.white)
+                            .background(
+                                Circle()
+                                    .fill(.ultraThinMaterial)
+                                    .frame(width: 44, height: 44)
+                            )
+                    }
+                    .padding()
+                }
+                Spacer()
+            }
+            
             VStack {
                 Spacer()
                 caption
@@ -33,6 +56,19 @@ struct LiveFaceView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task { await model.start() }
+        .sheet(isPresented: $showingInfo) {
+            NavigationStack {
+                AboutView()
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Done") {
+                                showingInfo = false
+                            }
+                            .fontWeight(.semibold)
+                        }
+                    }
+            }
+        }
     }
 
     // MARK: - Artwork + the face inside its thought bubble

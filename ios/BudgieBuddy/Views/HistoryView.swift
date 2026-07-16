@@ -5,34 +5,18 @@ import SwiftUI
 struct HistoryView: View {
     @Environment(BudgieBuddyModel.self) private var model
     @State private var day = Date()
+    @State private var showingCalendar = false
 
     private var spans: [MoodSpan] { model.history.spans(on: day) }
-    private var vocal: [(mood: BudgieMood, duration: TimeInterval)] { model.history.vocalTotals(on: day) }
+    private var vocal: [(mood: BudgieMood, duration: TimeInterval)] { 
+        model.history.vocalTotals(on: day).filter { $0.mood != .beakGrind }
+    }
 
     var body: some View {
         List {
             if spans.isEmpty {
                 emptyState
             } else {
-                Section {
-                    timeline
-                    if let headline = model.history.headline(on: day) {
-                        HStack(spacing: 12) {
-                            headline.faceImage.frame(width: 38, height: 38)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Mostly \(headline.title.lowercased())")
-                                    .font(.headline)
-                                Text(headline.tagline)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    }
-                } header: {
-                    Text(dayLabel).artworkText()
-                }
-
                 if !vocal.isEmpty {
                     Section {
                         ForEach(vocal, id: \.mood) { entry in
@@ -43,7 +27,7 @@ struct HistoryView: View {
                             }
                         }
                     } header: {
-                        Text("What they were saying").artworkText()
+                        Text(dayLabel == "Today" ? "Today's moods" : "\(dayLabel) moods").artworkText()
                     }
                 }
 
@@ -67,17 +51,15 @@ struct HistoryView: View {
         .navigationTitle("History")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button("Today") { day = Date() }
-                    ForEach(1..<7) { back in
-                        if let d = Calendar.current.date(byAdding: .day, value: -back, to: Date()) {
-                            Button(d.formatted(.dateTime.weekday(.wide))) { day = d }
-                        }
-                    }
+                Button {
+                    showingCalendar = true
                 } label: {
                     Image(systemName: "calendar")
                 }
             }
+        }
+        .sheet(isPresented: $showingCalendar) {
+            CalendarPicker(selectedDate: $day, showingCalendar: $showingCalendar, model: model)
         }
     }
 
@@ -85,35 +67,7 @@ struct HistoryView: View {
         Calendar.current.isDateInToday(day) ? "Today" : day.formatted(.dateTime.weekday(.wide).month().day())
     }
 
-    // MARK: - Timeline
-
-    /// A single horizontal bar. Each mood is a coloured slice, proportional to how
-    /// long it lasted, laid out left-to-right in time.
-    private var timeline: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            GeometryReader { geo in
-                let total = spans.reduce(0.0) { $0 + $1.duration }
-                HStack(spacing: 0) {
-                    ForEach(spans) { span in
-                        Rectangle()
-                            .fill(span.mood.tint)
-                            .frame(width: total > 0 ? geo.size.width * CGFloat(span.duration / total) : 0)
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 5))
-            }
-            .frame(height: 26)
-
-            HStack {
-                Text(spans.first?.start.formatted(date: .omitted, time: .shortened) ?? "")
-                Spacer()
-                Text(spans.last?.end.formatted(date: .omitted, time: .shortened) ?? "")
-            }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 6)
-    }
+    // MARK: - Breakdown
 
     private func breakdownRow(_ entry: (mood: BudgieMood, duration: TimeInterval),
                               of total: TimeInterval) -> some View {

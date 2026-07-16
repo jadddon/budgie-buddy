@@ -22,6 +22,17 @@ enum BudgieMood: String, CaseIterable, Codable, Identifiable, Sendable {
     /// The four classes the model actually predicts (excludes quiet/alert).
     static let modelClasses: [BudgieMood] = [.angry, .beakGrind, .chatter, .contactCall]
 
+    /// Moods the owner can switch off in Settings, in the order they're shown.
+    /// `quiet` is the neutral fallback and can never be disabled — if everything
+    /// else is off, the bird simply reads as quiet.
+    /// Note: beakGrind removed from UI as it's too quiet to reliably detect
+    static let toggleable: [BudgieMood] = [.angry, .alert, .contactCall, .chatter]
+
+    /// Whether this mood has a sensitivity threshold the owner can tune. The four
+    /// model classes do, plus `alert` which has a sensitivity for its temporal pattern.
+    /// Only `quiet` lacks a slider as it's just the fallback.
+    var hasSensitivity: Bool { self != .quiet }
+
     init?(modelClass: String) {
         self.init(rawValue: modelClass)
     }
@@ -68,7 +79,7 @@ enum BudgieMood: String, CaseIterable, Codable, Identifiable, Sendable {
         case .contactCall: "Contact Call"
         case .beakGrind: "Beak Grinding"
         case .angry: "Angry"
-        case .alert: "Agitated"
+        case .alert: "Alert"
         }
     }
 

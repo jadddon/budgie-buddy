@@ -7,126 +7,197 @@ import SwiftUI
 struct AboutView: View {
 
     var body: some View {
-        List {
-            Section {
-                Text("Budgie Buddy listens to your bird and guesses how it's feeling. It started life as a Raspberry Pi hidden inside a plush budgie, with a tiny LCD for a face. This is the same brain, without the soldering.")
-                    .font(.callout)
-            } header: {
-                Text("What it is").artworkText()
+        ScrollView {
+            VStack(spacing: 24) {
+                // Hero section
+                VStack(spacing: 16) {
+                    Image(systemName: "waveform.badge.mic")
+                        .font(.system(size: 48))
+                        .foregroundStyle(.tint)
+                        .symbolRenderingMode(.hierarchical)
+                    
+                    Text("AI-powered mood detection")
+                        .font(.title2.bold())
+                    
+                    Text("Real-time analysis of your budgie's vocalizations, running entirely on your device.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
+                }
+                .padding(.vertical, 24)
+                .frame(maxWidth: .infinity)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+                
+                // How it works - visual pipeline
+                VStack(alignment: .leading, spacing: 16) {
+                    Label("How it works", systemImage: "cpu")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    
+                    VStack(alignment: .leading, spacing: 12) {
+                        pipelineStep("mic", "Listen", "Captures audio at 16 kHz mono, 3-second rolling window", step: 1)
+                        pipelineStep("waveform", "Filter", "VAD with adaptive RMS threshold (0.0009)", step: 2)
+                        pipelineStep("brain", "Analyze", "YAMNet generates 1024-dim embeddings", step: 3)
+                        pipelineStep("bird", "Classify", "Logistic regression on budgie-specific classes", step: 4)
+                        pipelineStep("face.smiling", "Display", "EMA smoothing + temporal rules", step: 5)
+                    }
+                }
+                .padding()
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+
+                // Model stats
+                VStack(spacing: 16) {
+                    Label("Technical details", systemImage: "chart.xyaxis.line")
+                        .font(.headline)
+                    
+                    HStack(spacing: 16) {
+                        statCard("88%", "Test accuracy", icon: "checkmark.circle")
+                        statCard("114", "Training clips", icon: "waveform")
+                    }
+                    
+                    HStack(spacing: 16) {
+                        statCard("16 kHz", "Sample rate", icon: "waveform.badge.mic")
+                        statCard("1024-d", "Embedding size", icon: "cube")
+                    }
+                    
+                    HStack(spacing: 16) {
+                        statCard("3 sec", "Window size", icon: "timer")
+                        statCard("1 Hz", "Update rate", icon: "arrow.triangle.2.circlepath")
+                    }
+                    
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Model architecture")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        
+                        Text("YAMNet (MobileNetV1) → Logistic Regression")
+                            .font(.caption)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Color.secondary.opacity(0.1))
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                        
+                        Text("Classes: Angry, Chattering, Contact Call")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 8)
+                }
+                .padding()
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                
+                // Key behaviors
+                VStack(alignment: .leading, spacing: 12) {
+                    Label("Smart behaviors", systemImage: "lightbulb")
+                        .font(.headline)
+                    
+                    behaviorRow("exclamationmark.triangle", "Anger priority", "Overrides other moods at 0.40 threshold")
+                    behaviorRow("clock", "Sticky display", "Anger: 6s persist, Alert: 5s persist")
+                    behaviorRow("shield", "Conservative", "Falls back to quiet below 0.65 confidence")
+                    behaviorRow("line.3.horizontal.decrease", "Bird gate", "YAMNet bird score filters non-avian sounds")
+                    behaviorRow("chart.line.uptrend.xyaxis", "Smoothing", "3-window EMA prevents flickering")
+                }
+                .padding()
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                
+                // Privacy
+                HStack(spacing: 12) {
+                    Image(systemName: "lock.shield.fill")
+                        .font(.title2)
+                        .foregroundStyle(.green)
+                    
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("100% Private")
+                            .font(.headline)
+                        Text("Audio never leaves your device. Analyzed and immediately discarded.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                .padding()
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                
+                // Footer
+                Text("Made for Luna Goldberg-Sachs")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .padding(.top)
             }
-
-            // MARK: - Pipeline
-
-            Section {
-                step(1, "Listen",
-                     "The microphone is resampled to 16 kHz mono. Budgie Buddy keeps a rolling 3-second window and re-reads it once a second.")
-                step(2, "Ignore silence",
-                     "A window is skipped unless enough of it is above the room's noise floor — measured live, since every room is different.")
-                step(3, "Describe the sound",
-                     "YAMNet, a neural network trained by Google on millions of YouTube clips, turns those 3 seconds into 1,024 numbers describing what the sound is like.")
-                step(4, "Recognise the budgie",
-                     "A small classifier — trained only on budgie recordings — reads those numbers and scores four sounds: chattering, contact calls, beak grinding, and anger.")
-                step(5, "Decide the face",
-                     "Scores are smoothed over several seconds so one odd reading can't flip the face, then a set of rules picks what to show.")
-            } header: {
-                Text("How it works").artworkText()
-            } footer: {
-                Text("All five steps run on your phone, about once a second. Nothing is uploaded.")
-                    .artworkText()
-            }
-
-            // MARK: - The model
-
-            Section {
-                spec("Sound model", "YAMNet (AudioSet)")
-                spec("Classifier", "Logistic regression on 1,024-dim embeddings")
-                spec("Trained on", "114 hand-labelled budgie clips")
-                spec("Accuracy", "88% on held-out recordings")
-                spec("Runs on", "Core ML, on device")
-            } header: {
-                Text("The model").artworkText()
-            } footer: {
-                Text("Held-out means it was scored on birds it had never heard. Beak grinding is the easiest to spot (96%); chattering is the hardest (77%) because it shades into contact calls. Treat the face as a good guess, not a diagnosis.")
-                    .artworkText()
-            }
-
-            // MARK: - The interesting rules
-
-            Section {
-                rule("Anger wins",
-                     "If anger crosses its threshold it's shown, even when another sound scores higher. An angry bird is the one thing you'd actually want to know about.")
-                rule("Anger lingers",
-                     "Outbursts are brief. Once anger is detected the face holds it for a few seconds so you don't miss it while looking away.")
-                rule("When in doubt, say nothing",
-                     "If nothing is confident enough, Budgie Buddy shows the quiet face rather than guessing. It would rather tell you nothing than tell you something wrong.")
-                rule("Is that even a bird?",
-                     "Before reporting chattering, calling, or anger, Budgie Buddy checks whether the sound is bird-like at all — so a slammed door doesn't become an angry face. Beak grinding skips this check: it's so quiet and scratchy that it doesn't register as \"bird\", and testing it would suppress it entirely.")
-            } header: {
-                Text("Rules worth knowing").artworkText()
-            }
-
-            // MARK: - Privacy
-
-            Section {
-                Text("Audio never leaves your phone. Each 3-second window is analysed and immediately discarded — nothing is recorded, saved, or sent anywhere. The only thing kept is the mood history, stored on this device, which you can delete at any time in Settings.")
-                    .font(.callout)
-            } header: {
-                Text("Privacy").artworkText()
-            }
-
-            Section {
-                Text("Made for Luna Goldberg-Sachs.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .center)
-            }
+            .padding()
         }
         .artworkBackground()
         .navigationTitle("About")
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    // MARK: - Rows
-
-    private func step(_ n: Int, _ title: String, _ body: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Text("\(n)")
-                .font(.caption.monospacedDigit().weight(.bold))
+    // MARK: - Components
+    
+    private func pipelineStep(_ icon: String, _ title: String, _ subtitle: String, step: Int) -> some View {
+        HStack(spacing: 12) {
+            // Step number
+            Text("\(step)")
+                .font(.caption.bold())
                 .foregroundStyle(.white)
-                .frame(width: 22, height: 22)
-                .background(Circle().fill(.tint))
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.subheadline.weight(.semibold))
-                Text(body)
-                    .font(.footnote)
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(Color.accentColor))
+            
+            // Icon
+            Image(systemName: icon)
+                .font(.title3)
+                .foregroundStyle(.tint)
+                .frame(width: 36, height: 36)
+                .background(Circle().fill(.tint.opacity(0.1)))
+            
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                Text(subtitle)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
+            Spacer()
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 4)
     }
-
-    private func spec(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(label)
-            Spacer(minLength: 12)
+    
+    private func statCard(_ value: String, _ label: String, icon: String) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.title2)
+                .foregroundStyle(.tint)
+            
             Text(value)
+                .font(.title3.bold())
+            
+            Text(label)
+                .font(.caption)
                 .foregroundStyle(.secondary)
-                .multilineTextAlignment(.trailing)
+                .multilineTextAlignment(.center)
         }
-        .font(.subheadline)
-        .padding(.vertical, 1)
+        .frame(maxWidth: .infinity)
+        .padding()
+        .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
     }
-
-    private func rule(_ title: String, _ body: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.subheadline.weight(.semibold))
-            Text(body)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+    
+    private func behaviorRow(_ icon: String, _ title: String, _ subtitle: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.callout)
+                .foregroundStyle(.tint)
+                .frame(width: 24)
+            
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 4)
     }
 }

@@ -19,6 +19,7 @@ struct StateMachineConfig: Sendable {
     var smoothingN = 3
     var alertWindowN = 10
     var alertPersist: TimeInterval = 5.0
+    var alertMinOccurrences = 1  // Min times each mood must appear for alert
 
     /// When a single raw prediction is this confident about an active class,
     /// bypass smoothing entirely. Catches short outbursts the EMA would
@@ -38,6 +39,16 @@ struct StateMachineConfig: Sendable {
         .chatter: 0.65,     // raised so chatter doesn't preempt a borderline angry
         .contactCall: 0.65,
     ]
+
+    /// Moods allowed to display. A disabled mood is skipped everywhere it could be
+    /// chosen and the selection falls through to the next candidate — ultimately
+    /// `quiet`, which is why `quiet` is always considered enabled regardless of
+    /// what's in this set.
+    var enabled: Set<BudgieMood> = Set(BudgieMood.allCases)
+
+    func isEnabled(_ mood: BudgieMood) -> Bool {
+        mood == .quiet || enabled.contains(mood)
+    }
 
     static let `default` = StateMachineConfig()
 
@@ -101,8 +112,9 @@ final class StateMachine {
 
         if chosen == .angry { lastAngryTime = now }
 
-        let seen = Set(recentPredictions)
-        if seen.contains(.chatter) && seen.contains(.angry) {
+        let chatterCount = recentPredictions.filter { $0 == .chatter }.count
+        let angryCount = recentPredictions.filter { $0 == .angry }.count
+        if chatterCount >= config.alertMinOccurrences && angryCount >= config.alertMinOccurrences {
             lastAlertTime = now
         }
 
@@ -110,8 +122,13 @@ final class StateMachine {
         //   alert  — chatter + angry seen close together
         //   angry  — sticky, bird was angry recently
         //   chosen — whatever this window actually says
-        if now - lastAlertTime < config.alertPersist { return .alert }
-        if now - lastAngryTime < config.angryPersist { return .angry }
+        //
+        // Each is gated on being enabled. In practice a disabled mood can't reach
+        // its persist window anyway (it's never `chosen`, so its timestamp never
+        // updates), but gating the display too keeps the rule honest if the config
+        // changes mid-run.
+        if config.isEnabled(.alert), now - lastAlertTime < config.alertPersist { return .alert }
+        if config.isEnabled(.angry), now - lastAngryTime < config.angryPersist { return .angry }
         return chosen
     }
 
@@ -121,27 +138,31 @@ final class StateMachine {
     private func rawOverride() -> BudgieMood? {
         guard recentRaw.count >= config.rawOverrideN, let first = recentRaw.first else { return nil }
         guard config.activePriority.contains(first.mood) else { return nil }
+        guard config.isEnabled(first.mood) else { return nil }
         guard recentRaw.allSatisfy({ $0.mood == first.mood }) else { return nil }
         guard recentRaw.allSatisfy({ $0.conf >= config.rawOverrideConf }) else { return nil }
         return first.mood
     }
 
     /// Strict active-class override, then fall back to plain argmax-with-threshold.
+    /// Disabled moods are skipped at every step, so selection falls through to the
+    /// next candidate the owner still wants to see (or `quiet`).
     private func strictPick(_ smoothed: [Float]) -> BudgieMood {
         var byClass: [BudgieMood: Float] = [:]
         for (mood, p) in zip(classes, smoothed) { byClass[mood] = p }
 
-        // First active class above ITS OWN threshold wins, regardless of who's
-        // more probable. This is the whole point — see the type doc.
-        for mood in config.activePriority {
+        // First enabled active class above ITS OWN threshold wins, regardless of
+        // who's more probable. This is the whole point — see the type doc.
+        for mood in config.activePriority where config.isEnabled(mood) {
             if let p = byClass[mood], let t = config.thresholds[mood], p >= t {
                 return mood
             }
         }
 
-        // No active class qualified — let beak-grind (or anything else) show if
-        // it's the most confident and clears its own bar.
-        guard let top = byClass.max(by: { $0.value < $1.value }) else { return .quiet }
+        // No active class qualified — let beak-grind (or anything else enabled)
+        // show if it's the most confident and clears its own bar.
+        let candidates = byClass.filter { config.isEnabled($0.key) }
+        guard let top = candidates.max(by: { $0.value < $1.value }) else { return .quiet }
         if let t = config.thresholds[top.key], top.value >= t { return top.key }
         return .quiet
     }

@@ -192,6 +192,70 @@ struct StateMachineTests {
         // fail-to-neutral: show 🤐, never guess.
         #expect(b == .quiet, "nothing clears its threshold, so fail to neutral")
     }
+
+    // MARK: - Disabling moods
+
+    private func config(disabling disabled: BudgieMood...) -> StateMachineConfig {
+        var c = StateMachineConfig.default
+        c.enabled = Set(BudgieMood.allCases).subtracting(disabled)
+        return c
+    }
+
+    @Test("A disabled active mood falls through to the next candidate")
+    func disabledAngryFallsThrough() {
+        // Angry would win (0.55, over its 0.40 bar), but it's switched off. The
+        // next thing standing is beak-grind at 0.45 — under its 0.65 bar — so the
+        // bird reads as quiet rather than as a mood the owner turned off.
+        let sm = StateMachine(classes: classes, config: config(disabling: .angry))
+        var got: BudgieMood = .angry
+        for i in 0..<3 {
+            got = sm.update(raw: .angry, probs: p(angry: 0.55, grind: 0.45), now: Double(i))
+        }
+        #expect(got == .quiet)
+    }
+
+    @Test("Disabling angry kills its stickiness and the alert escalation")
+    func disabledAngryKillsPersistAndAlert() {
+        let sm = StateMachine(classes: classes, config: config(disabling: .angry))
+        // A loud angry burst that would normally stick for 6s and, with chatter,
+        // escalate to alert. With angry off, neither can happen.
+        _ = sm.update(raw: .chatter, probs: p(chatter: 0.95), now: 0)
+        let got = sm.update(raw: .angry, probs: p(angry: 0.99), now: 1)
+        #expect(got != .angry, "angry is disabled — never shown")
+        #expect(got != .alert, "alert needs angry, which can't occur")
+    }
+
+    @Test("Disabling beak-grind leaves the passive bird reading as quiet")
+    func disabledBeakGrind() {
+        // Beak-grind is the argmax here and clears its bar, but it's off. Nothing
+        // else qualifies, so it falls through to quiet — the owner just never sees
+        // the sleepy face.
+        let sm = StateMachine(classes: classes, config: config(disabling: .beakGrind))
+        var got: BudgieMood = .beakGrind
+        for i in 0..<3 {
+            got = sm.update(raw: .beakGrind, probs: p(angry: 0.05, grind: 0.90), now: Double(i))
+        }
+        #expect(got == .quiet)
+    }
+
+    @Test("Disabling alert still shows the underlying angry")
+    func disabledAlertShowsUnderlyingMood() {
+        let sm = StateMachine(classes: classes, config: config(disabling: .alert))
+        _ = sm.update(raw: .chatter, probs: p(chatter: 0.95), now: 0)
+        let got = sm.update(raw: .angry, probs: p(angry: 0.95), now: 1)
+        // Without the escalation, chatter-then-angry is just angry.
+        #expect(got == .angry)
+    }
+
+    @Test("An enabled mood is unaffected by another being disabled")
+    func disablingOneLeavesOthersIntact() {
+        let sm = StateMachine(classes: classes, config: config(disabling: .beakGrind))
+        var got: BudgieMood = .quiet
+        for i in 0..<3 {
+            got = sm.update(raw: .chatter, probs: p(chatter: 0.90), now: Double(i))
+        }
+        #expect(got == .chatter)
+    }
 }
 
 private final class BundleToken {}

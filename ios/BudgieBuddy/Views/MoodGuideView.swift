@@ -7,7 +7,8 @@ import SwiftUI
 /// beak grinding is the highest compliment a budgie can pay you.
 struct MoodGuideView: View {
     /// Ordered roughly happiest -> most upset, which is how people scan it.
-    private let order: [BudgieMood] = [.beakGrind, .chatter, .contactCall, .quiet, .alert, .angry]
+    /// Note: beakGrind removed as it's too quiet to reliably detect
+    private let order: [BudgieMood] = [.chatter, .contactCall, .quiet, .alert, .angry]
 
     var body: some View {
         List {

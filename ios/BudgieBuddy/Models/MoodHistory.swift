@@ -91,9 +91,9 @@ final class MoodHistory {
         totals(on: day, now: now).filter { $0.mood != .quiet }
     }
 
-    /// The headline for a day: the most common non-quiet mood.
+    /// The headline for a day: the most common non-quiet mood (excluding beak grinding).
     func headline(on day: Date = Date(), now: Date = Date()) -> BudgieMood? {
-        vocalTotals(on: day, now: now).first?.mood
+        vocalTotals(on: day, now: now).first { $0.mood != .beakGrind }?.mood
     }
 
     func clear() {

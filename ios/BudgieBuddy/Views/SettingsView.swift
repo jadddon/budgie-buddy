@@ -9,41 +9,20 @@ struct SettingsView: View {
 
         List {
             Section {
-                VStack(alignment: .leading) {
-                    HStack {
-                        Text("Angry sensitivity")
-                        Spacer()
-                        Text(label(for: model.angryThreshold))
-                            .foregroundStyle(.secondary)
-                    }
-                    // Inverted: dragging right = MORE sensitive = LOWER threshold.
-                    Slider(
-                        value: Binding(
-                            get: { 1.0 - Double(model.angryThreshold) },
-                            set: { model.angryThreshold = Float(1.0 - $0) }
-                        ),
-                        in: 0.25...0.75
-                    )
-                    HStack {
-                        Text("Less sensitive").font(.caption2).foregroundStyle(.secondary)
-                        Spacer()
-                        Text("More sensitive").font(.caption2).foregroundStyle(.secondary)
-                    }
+                ForEach(BudgieMood.toggleable) { mood in
+                    moodRow(mood)
                 }
             } header: {
-                Text("Detection").artworkText()
+                Text("Moods").artworkText()
             } footer: {
-                // No raw emoji in strings — the system emoji font isn't always
-                // present (the Simulator has none), and it renders as a "?" box.
-                // The bundled face images are the only safe way to show one.
-                Text("How readily Budgie Buddy calls something angry. The default is deliberately sensitive — it would rather flag a grumpy moment that wasn't than miss a real one. Turn it down if you're seeing angry faces more often than your bird deserves.")
+                Text("Toggle moods on/off. Adjust sensitivity to control detection threshold.")
                     .artworkText()
             }
 
             Section {
                 VStack(alignment: .leading) {
                     HStack {
-                        Text("Ignore non-bird sounds")
+                        Text("Bird detection filter")
                         Spacer()
                         Text(String(format: "%.2f", model.birdGate))
                             .foregroundStyle(.secondary)
@@ -52,7 +31,7 @@ struct SettingsView: View {
                     Slider(value: $model.birdGate, in: 0...0.30)
                 }
             } footer: {
-                Text("Budgie Buddy checks whether a sound is even a bird before reporting chattering, calling, or anger — so a passing truck doesn't become an angry face. Raise this if household noise is being read as your bird. Beak grinding is always exempt: it's a quiet, scratchy sound that doesn't register as \"bird\" at all.")
+                Text("Filters out non-bird sounds. Increase if household noise triggers false readings.")
                     .artworkText()
             }
 
@@ -75,7 +54,7 @@ struct SettingsView: View {
             } header: {
                 Text("About").artworkText()
             } footer: {
-                Text("Everything happens on your phone. Audio is never recorded, stored, or sent anywhere — each 3-second window is classified and immediately discarded.")
+                Text("Audio is analyzed locally and immediately discarded. Nothing is recorded or sent anywhere.")
                     .artworkText()
             }
         }
@@ -87,16 +66,85 @@ struct SettingsView: View {
             Button("Clear history", role: .destructive) { model.history.clear() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This permanently deletes every logged mood. It can't be undone.")
+            Text("This cannot be undone.")
         }
     }
 
-    private func label(for threshold: Float) -> String {
-        switch threshold {
-        case ..<0.35: "Very high"
-        case ..<0.50: "High"     // 0.40 = the Pi default
-        case ..<0.65: "Medium"
-        default: "Low"
+    // MARK: - One mood
+
+    /// A mood's on/off toggle, plus a sensitivity slider for the four detected
+    /// sounds. `alert` is a temporal pattern with no threshold, so it's toggle-only.
+    @ViewBuilder
+    private func moodRow(_ mood: BudgieMood) -> some View {
+        let enabled = Binding(
+            get: { model.isEnabled(mood) },
+            set: { model.setEnabled(mood, $0) }
+        )
+
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                mood.faceImage.frame(width: 30, height: 30)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(mood.title).font(.body)
+                    Text(mood.tagline).font(.caption2).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Toggle("", isOn: enabled).labelsHidden()
+            }
+
+            if model.isEnabled(mood), mood.hasSensitivity {
+                sensitivitySlider(mood)
+                    .transition(.opacity)
+            }
+        }
+        .padding(.vertical, 2)
+        .animation(.easeInOut(duration: 0.2), value: model.isEnabled(mood))
+    }
+
+    private func sensitivitySlider(_ mood: BudgieMood) -> some View {
+        // Inverted so dragging right reads as "more sensitive" — which is a LOWER
+        // threshold. The stored value is the threshold; the slider shows 1 - it.
+        let sensitivity = Binding(
+            get: { 1.0 - Double(model.threshold(for: mood)) },
+            set: { model.setThreshold(mood, Float(1.0 - $0)) }
+        )
+        return VStack(spacing: 2) {
+            Slider(value: sensitivity, in: 0.25...0.75) {
+                Text("Sensitivity")
+            } minimumValueLabel: {
+                Image(systemName: "tortoise").font(.caption2).foregroundStyle(.secondary)
+            } maximumValueLabel: {
+                Image(systemName: "hare").font(.caption2).foregroundStyle(.secondary)
+            }
+            HStack {
+                Text("Less sensitive").font(.caption2).foregroundStyle(.secondary)
+                Spacer()
+                Text(sensitivityLabel(model.threshold(for: mood), mood: mood))
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(mood.tintDeep)
+                Spacer()
+                Text("More sensitive").font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.leading, 42)   // align under the title, past the face
+    }
+
+    private func sensitivityLabel(_ threshold: Float, mood: BudgieMood) -> String {
+        if mood == .alert {
+            // For alert, threshold maps to occurrence requirements
+            let occurrences = Int(1 + (threshold - 0.25) * 4)
+            switch occurrences {
+            case 1: return "Very high"
+            case 2: return "Medium"
+            default: return "Low"
+            }
+        } else {
+            switch threshold {
+            case ..<0.35: return "Very high"
+            case ..<0.50: return "High"     // 0.40 = the shipped angry default
+            case ..<0.65: return "Medium"
+            default: return "Low"
+            }
         }
     }
 }

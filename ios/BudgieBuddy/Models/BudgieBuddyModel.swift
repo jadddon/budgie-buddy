@@ -1,6 +1,15 @@
 import Foundation
 import SwiftUI
 
+/// Owner-tunable settings for a single mood.
+struct MoodTuning: Codable, Equatable, Sendable {
+    /// Whether the mood is allowed to display at all.
+    var enabled: Bool
+    /// Detection threshold, lower = more sensitive. For model classes, this is the
+    /// confidence threshold. For `alert`, it controls how many occurrences are needed.
+    var threshold: Float
+}
+
 /// Classifier + state machine, living off the main actor.
 ///
 /// Deliberately NOT `@MainActor`: it's driven from the audio/inference queue.
@@ -17,23 +26,17 @@ private final class InferencePipeline: @unchecked Sendable {
         let birdConfidence: Float
     }
 
-    init(classifier: Classifier, angryThreshold: Float, birdGate: Float) {
+    init(classifier: Classifier, config: StateMachineConfig, birdGate: Float) {
         self.classifier = classifier
         self.birdGate = birdGate
-        self.stateMachine = StateMachine(
-            classes: classifier.classes,
-            config: .withAngryThreshold(angryThreshold)
-        )
+        self.stateMachine = StateMachine(classes: classifier.classes, config: config)
     }
 
     /// Changing sensitivity resets the state machine — its smoothing buffer was
     /// built under the old thresholds and would otherwise leak across the change.
-    func reconfigure(angryThreshold: Float, birdGate: Float) {
+    func reconfigure(config: StateMachineConfig, birdGate: Float) {
         self.birdGate = birdGate
-        self.stateMachine = StateMachine(
-            classes: classifier.classes,
-            config: .withAngryThreshold(angryThreshold)
-        )
+        self.stateMachine = StateMachine(classes: classifier.classes, config: config)
     }
 
     func process(window: [Float], active: Bool, now: TimeInterval) -> Output {
@@ -91,16 +94,11 @@ final class BudgieBuddyModel {
 
     let history = MoodHistory()
 
-    /// Angry sensitivity. The Pi shipped at 0.40 — deliberately trigger-happy, on
-    /// the reasoning that missing a real angry moment was worse than a few false
-    /// ones. That trade-off gets noisier once every reading lands in a timeline,
-    /// so it's exposed to the owner.
-    var angryThreshold: Float {
-        didSet {
-            UserDefaults.standard.set(angryThreshold, forKey: Keys.angryThreshold)
-            reconfigure()
-        }
-    }
+    /// Per-mood tuning: whether each mood is shown at all, and (for the four model
+    /// classes) how sensitive its detection is. Persisted as JSON. Mutate only
+    /// through `setEnabled`/`setThreshold` so persistence and the live pipeline
+    /// stay in sync.
+    private(set) var tuning: [BudgieMood: MoodTuning]
 
     /// Minimum YAMNet bird-ness before an *active* mood is believed.
     var birdGate: Float {
@@ -111,8 +109,9 @@ final class BudgieBuddyModel {
     }
 
     private enum Keys {
-        static let angryThreshold = "angryThreshold"
+        static let tuning = "moodTuning"
         static let birdGate = "birdGate"
+        static let legacyAngryThreshold = "angryThreshold"  // pre-per-mood builds
     }
 
     // MARK: - Pipeline
@@ -126,8 +125,77 @@ final class BudgieBuddyModel {
 
     init() {
         let d = UserDefaults.standard
-        self.angryThreshold = d.object(forKey: Keys.angryThreshold) as? Float ?? 0.40
         self.birdGate = d.object(forKey: Keys.birdGate) as? Float ?? 0.02
+        self.tuning = Self.loadTuning(from: d)
+    }
+
+    // MARK: - Tuning access
+
+    func isEnabled(_ mood: BudgieMood) -> Bool { tuning[mood]?.enabled ?? true }
+
+    /// Detection threshold for a model class (lower = more sensitive). Falls back
+    /// to the tuned default for moods without a stored value.
+    func threshold(for mood: BudgieMood) -> Float {
+        tuning[mood]?.threshold ?? Self.defaultTuning(mood).threshold
+    }
+
+    func setEnabled(_ mood: BudgieMood, _ on: Bool) {
+        tuning[mood, default: Self.defaultTuning(mood)].enabled = on
+        persistTuning()
+        reconfigure()
+    }
+
+    func setThreshold(_ mood: BudgieMood, _ value: Float) {
+        tuning[mood, default: Self.defaultTuning(mood)].threshold = value
+        persistTuning()
+        reconfigure()
+    }
+
+    /// The state-machine config assembled from current tuning.
+    private func makeConfig() -> StateMachineConfig {
+        var c = StateMachineConfig()
+        for mood in BudgieMood.modelClasses {
+            c.thresholds[mood] = threshold(for: mood)
+        }
+        
+        // Alert sensitivity: convert threshold (0.25-0.75) to min occurrences (3-1)
+        // Lower threshold = more sensitive = fewer occurrences needed
+        let alertThreshold = threshold(for: .alert)
+        c.alertMinOccurrences = Int(1 + (alertThreshold - 0.25) * 4)  // 1-3 range
+        
+        var enabled = Set(BudgieMood.toggleable.filter { isEnabled($0) })
+        enabled.insert(.quiet)  // never disable the neutral fallback
+        c.enabled = enabled
+        return c
+    }
+
+    private func persistTuning() {
+        let byName = Dictionary(uniqueKeysWithValues: tuning.map { ($0.key.rawValue, $0.value) })
+        if let data = try? JSONEncoder().encode(byName) {
+            UserDefaults.standard.set(data, forKey: Keys.tuning)
+        }
+    }
+
+    private static func defaultTuning(_ mood: BudgieMood) -> MoodTuning {
+        let defaultThreshold: Float = mood == .alert ? 0.50 : (StateMachineConfig.default.thresholds[mood] ?? 0.65)
+        return MoodTuning(enabled: true, threshold: defaultThreshold)
+    }
+
+    private static func loadTuning(from d: UserDefaults) -> [BudgieMood: MoodTuning] {
+        var result: [BudgieMood: MoodTuning] = [:]
+        for mood in BudgieMood.toggleable { result[mood] = defaultTuning(mood) }
+
+        // Restore saved values on top of the defaults.
+        if let data = d.data(forKey: Keys.tuning),
+           let byName = try? JSONDecoder().decode([String: MoodTuning].self, from: data) {
+            for (name, t) in byName {
+                if let mood = BudgieMood(rawValue: name) { result[mood] = t }
+            }
+        } else if let legacy = d.object(forKey: Keys.legacyAngryThreshold) as? Float {
+            // Migrate the single angry slider from earlier TestFlight builds.
+            result[.angry]?.threshold = legacy
+        }
+        return result
     }
 
     // MARK: - Lifecycle
@@ -144,7 +212,7 @@ final class BudgieBuddyModel {
         do {
             let classifier = try Classifier()
             let pipe = InferencePipeline(classifier: classifier,
-                                         angryThreshold: angryThreshold,
+                                         config: makeConfig(),
                                          birdGate: birdGate)
             pipeline = pipe
 
@@ -192,7 +260,7 @@ final class BudgieBuddyModel {
 
     private func reconfigure() {
         guard let pipeline else { return }
-        let (a, g) = (angryThreshold, birdGate)
-        inferenceQueue.async { pipeline.reconfigure(angryThreshold: a, birdGate: g) }
+        let (config, g) = (makeConfig(), birdGate)
+        inferenceQueue.async { pipeline.reconfigure(config: config, birdGate: g) }
     }
 }
