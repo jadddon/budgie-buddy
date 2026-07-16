@@ -31,27 +31,40 @@ AI-powered mood detection for budgies. Real-time analysis of your bird's vocaliz
 - **Update rate**: 1 Hz
 - **Embedding size**: 1024-dimensional
 
-## Building
+## Quick Start
 
+### iOS App
 1. Clone the repository
-2. Open `ios/BudgieBuddy.xcodeproj` in Xcode 15+
+2. Open `BudgieBuddy.xcodeproj` in Xcode 15+
 3. Select your development team in Signing & Capabilities
 4. Build and run on iOS 17+ device or simulator
+
+### Training Pipeline
+1. Install Python dependencies: `pip install -r Training/requirements.txt`
+2. Review training data in `Training/data/clean/`
+3. Run training: `python Training/train.py`
+4. Test model: `python Training/predict.py <audio_file>`
 
 ## Project Structure
 
 ```
 budgie_buddy/
-├── ios/                    # iOS app (Swift/SwiftUI)
-│   ├── BudgieBuddy/       # Main app code
-│   │   ├── Models/        # Core ML and state management
-│   │   ├── Views/         # SwiftUI views
-│   │   └── Audio/         # Audio capture
-│   └── Resources/         # YAMNet model and assets
-├── models/                # Trained classifier
-├── data/                  # Training dataset
-├── device/                # Original Raspberry Pi prototype
-└── tools/                 # Utility scripts
+├── BudgieBuddy/               # iOS app source code
+│   ├── Models/                # Core ML integration & state management
+│   ├── Views/                 # SwiftUI user interface
+│   ├── Audio/                 # Real-time audio capture
+│   └── Resources/             # YAMNet model & assets
+├── BudgieBuddy.xcodeproj/     # Xcode project
+├── Training/                  # Machine learning pipeline
+│   ├── data/                  # 114 labeled budgie recordings
+│   │   ├── clean/             # Training dataset (4 classes)
+│   │   └── raw/               # Original YouTube clips
+│   ├── models/                # Trained classifier weights
+│   ├── train.py               # Model training script
+│   ├── predict.py             # Inference testing
+│   └── scrape.py              # Dataset collection
+└── Archive/                   # Historical implementations
+    └── raspberry-pi/          # Original hardware prototype
 ```
 
 ## Training Data
